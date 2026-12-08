@@ -1,0 +1,180 @@
+  \documentclass[conference]{IEEEtran}
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{amsmath,amssymb}
+  \usepackage{graphicx}
+  \usepackage{booktabs}
+  \usepackage{array}
+  \usepackage{url}
+  \usepackage{cite}
+  \usepackage{balance}
+  \renewcommand{\figurename}{Gambar}
+  \renewcommand{\tablename}{Tabel}
+  \title{Perancangan Signal Lab: Dashboard Lokal untuk Pengolahan Sinyal Electronic Nose Menggunakan Python, Rust, dan GNUplot}
+  \author{\IEEEauthorblockN{Wisnu Istiawan}\IEEEauthorblockA{NRP 2042251021\\Departemen Teknik Instrumentasi\\Institut Teknologi Sepuluh Nopember (ITS), Surabaya}}
+  \begin{document}
+  \maketitle
+  \begin{abstract}
+  Laporan ini menjelaskan perancangan, implementasi, dan evaluasi Signal Lab, sebuah dashboard lokal untuk menjelajahi serta mengolah data electronic nose (e-nose). Sistem mengintegrasikan antarmuka web Python/Flask, mesin pengolahan numerik Rust, dan GNUplot untuk menghasilkan grafik. Delapan keluarga data yang disertakan mencakup pembusukan daging sapi, komposisi daging babi, campuran NH$_3$/H$_2$, bahan peledak campuran, pengenalan uap, modulasi termal bertingkat, bahan kalibrasi, serta mutu buah dan sayuran. Fitur yang tersedia meliputi statistik eksplorasi, filter nonlinier dan linier, transformasi domain waktu, FFT radix-2, estimasi daya Welch, ekspor CSV, dan grafik PNG. Grafik pada dashboard juga menyediakan zoom, pan, serta pembacaan koordinat dan nilai melalui kursor. Evaluasi contoh dilakukan pada kanal MQ135 dari rekaman pork S000\_1 berisi 60 sampel. Moving average berlebar lima menurunkan simpangan baku amplitudo dari 7.838 menjadi 6.211 satuan mentah (penurunan 20.75\%), sekaligus melemahkan puncak transien. Hasil tersebut menunjukkan fungsi penghalusan, bukan bukti peningkatan akurasi klasifikasi. Laporan juga menjabarkan alur data, algoritma, cara pemakaian, batasan, dan pengembangan lanjutan.
+  \end{abstract}
+  \begin{IEEEkeywords}
+  electronic nose, pengolahan sinyal, Flask, Rust, FFT, Welch, visualisasi interaktif.
+  \end{IEEEkeywords}
+
+  \section{Pendahuluan}
+  Electronic nose (e-nose) menggunakan sejumlah sensor yang responsnya saling tumpang tindih untuk membedakan senyawa atau mutu sampel. Keluaran sensor nyata dapat memuat drift, spike, noise, baseline, perbedaan skala, dan variasi frekuensi. Karena itu, data perlu dibaca, diperiksa, dibersihkan, divisualisasikan, dan ditafsirkan secara bertahap sebelum digunakan untuk membangun model. Rangkaian konvolusi, transformasi Fourier diskret, dan filter digital merupakan materi utama pada modul pengolahan sinyal e-nose yang menjadi acuan proyek ini~\cite{radyh}.
+
+  Tujuan proyek adalah menyediakan aplikasi yang membantu pengguna memuat data dari delapan koleksi, memilih kanal sensor, mencoba operasi pengolahan sinyal, memahami dampak parameter melalui grafik, dan mengunduh keluaran. Aplikasi berjalan pada komputer pengguna melalui alamat lokal \texttt{127.0.0.1:5000}; arsip data tidak perlu diunggah ke layanan eksternal.
+
+  Implementasi mengambil alur konseptual Python--Rust--visualisasi dari modul, tetapi antarmuka dibuat sebagai dashboard web Flask karena target pemakaian proyek adalah localhost. Dengan demikian, aplikasi ini tidak mengimplementasikan antarmuka Qt Quick/PySide6 dan jembatan cxx-qt yang dibahas sebagai arsitektur lanjutan dalam modul. Pembatasan tersebut dinyatakan agar cakupan implementasi tidak tertukar dengan seluruh cakupan modul.
+
+  \section{Kebutuhan dan Alur Sistem}
+  Alur penggunaan dimulai dengan membuka dashboard melalui berkas \texttt{Jalankan\_Dashboard.bat}. Peluncur memeriksa paket Python, membangun mesin Rust, lalu membuka peramban. Pada halaman utama, delapan koleksi disajikan sebagai kartu dan dikelompokkan menjadi tiga kategori: mutu pangan, gas dan uap, serta karakterisasi sensor. Pengguna dapat mencari koleksi berdasarkan judul atau tugas, memilih rekaman, mencari nama rekaman, memuat kanal numerik, menetapkan metode dan parameter, serta memasukkan frekuensi sampling.
+
+  Setelah formulir dikirim, Python membaca rekaman dari ZIP, memeriksa kanal, menulis deret numerik ke berkas sementara, lalu memanggil executable Rust. Hasil Rust disimpan sebagai tabel dua kolom dan diteruskan ke GNUplot untuk membuat PNG. Python juga membuat CSV dan data ringkas JSON untuk grafik interaktif. Peramban menggambar kurva pada canvas, sehingga pengguna dapat melakukan zoom dengan roda mouse atau tombol, menggeser grafik dengan drag, mereset tampilan, dan mengarahkan kursor untuk membaca koordinat, nilai mentah, serta nilai hasil olah. Pada deret panjang, titik tampilan direduksi dengan pemilihan titik ekstrem per blok; indeks titik yang ditampilkan tetap dipetakan ke indeks aslinya.
+
+  \begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/fig_architecture.png}
+  \caption{Arsitektur pemrosesan Signal Lab dari arsip data sampai keluaran CSV dan grafik.}
+  \label{fig:architecture}
+  \end{figure*}
+
+  \section{Dataset dan Pembacaan Data}
+  Arsip \texttt{Datasets.zip} disertakan di dalam folder \texttt{data} pada paket aplikasi. Dari arsip tersebut, aplikasi menyediakan berkas CSV, TXT, XLSX, dan HDF5 yang sesuai dengan delapan keluarga di Tabel~\ref{tab:datasets}. Jumlah pada tabel adalah berkas yang dapat dipilih di dashboard, bukan jumlah seluruh eksperimen atau kelas. Salinan sistem operasi, berkas petunjuk, dan label teks nonnumerik yang tidak dapat diolah sebagai deret tidak dimasukkan ke pemilih rekaman.
+
+  \begin{table*}[t]
+  \caption{Koleksi Data dan Contoh Bentuk Berkas yang Dibaca}
+  \label{tab:datasets}
+  \centering\scriptsize
+  \begin{tabular}{p{1.28in}r p{1.14in}p{1.12in}p{2.7in}}
+  \toprule
+  Koleksi & Berkas & Contoh bentuk numerik & Format & Tugas dan catatan pembacaan\\
+  \midrule
+  Beef cuts & 1 & $2220\times14$ & XLSX & Pembusukan; kolom waktu, TVC, label, dan kanal MQ sensor.\\
+  Pork adulteration & 420 & $60\times10$ per berkas & CSV & Tujuh komposisi; delapan kanal MQ, suhu, dan kelembapan. Berkas headerless dibaca dengan mempertahankan baris pertama.\\
+  NH$_3$/H$_2$ mixture & 1 & $52535\times13$ & CSV & Sepuluh fitur sensor serta kolom konsentrasi dan label; $52535=35\times1501$ baris pada arsip.\\
+  Mixed explosives & 1 & $300\times2940$ deret hasil ekstraksi & HDF5 & Keluaran numerik HDF5 dipecah menjadi kanal deret; label teks tidak ditampilkan sebagai sinyal numerik.\\
+  Multi-Task SNN vapor & 1 & $3800\times56$ & XLSX & Dua baris judul dibaca sebagai IDA/kanal sensor dan tidak dicampur ke dalam data sampel.\\
+  Staircase thermal & 2 & data $99\times450$; label $98\times1$ & XLSX & Dataset pemanas bertingkat. Perbedaan jumlah baris data dan label membuat penggabungan otomatis belum dilakukan.\\
+  Calibration chemicals & 419 & $1454\times50$ pada contoh & TXT & Rekaman lintas bahan/batch; kolom teks metadata dibuang dari pemilihan kanal numerik.\\
+  Fruit/vegetable & 40 & NIR $231\times6$; MQ135 $1230\times1$ pada contoh & CSV & Nilai sensor diurai dari kolom teks \,\texttt{value}; kanal spektral diberi nama band.\\
+  \bottomrule
+  \end{tabular}
+  \end{table*}
+
+  Pembaca data menangani perbedaan format secara eksplisit. CSV dengan nama kolom numerik dan lembar XLSX dengan baris pertama berupa angka dibaca ulang tanpa header. Workbook SNN menggunakan dua baris header untuk membentuk nama kanal seperti \texttt{IDA \#1 / Sensor 1}. Pada berkas buah/sayur, nilai yang dikemas dalam kolom teks dipecah menjadi fitur sensor numerik. Berkas HDF5 dipindai untuk menemukan dataset numerik; larik dua dimensi diubah menjadi sejumlah kanal deret. Label kategoris tidak dianggap sebagai sinyal.
+
+  Seluruh kanal yang dipilih harus numerik. Kolom metadata atau target numerik seperti waktu, ID, suhu, label, dan konsentrasi mungkin ikut tampil jika disimpan sebagai angka. Pengguna perlu memeriksa nama kanal dan struktur berkas sebelum menafsirkannya sebagai respons sensor. Perangkat lunak belum menggabungkan label antartabel atau membaca timestamp tidak seragam menjadi sumbu waktu aktual.
+
+  \section{Arsitektur dan Antarmuka}
+  Gambar~\ref{fig:architecture} menunjukkan lima komponen. (1) Arsip menyediakan data. (2) Python/Flask memuat berkas, mengelola kanal, menghitung ringkasan, dan menyajikan halaman. (3) Rust menangani operasi numerik melalui proses command-line. (4) GNUplot menghasilkan PNG, sedangkan canvas peramban menangani interaksi. (5) CSV dan PNG dapat disimpan sebagai keluaran. Seluruh server web diikat pada antarmuka loopback agar hanya dapat diakses dari komputer yang menjalankannya.
+
+  Pada pemilihan data, kartu koleksi menampilkan jumlah berkas dan kategori tugas. Pencarian koleksi menyaring judul, tugas, kategori, dan informasi sensor; pencarian rekaman menyaring nama file di dalam koleksi aktif. Pemisahan tiga tingkat ini mengurangi kebutuhan membaca daftar berkas panjang, khususnya pada koleksi pork (420 CSV) dan calibration chemicals (419 TXT).
+
+  Halaman hasil menampilkan penjelasan metode, ringkasan statistik sinyal mentah, grafik waktu/frekuensi, histogram amplitudo, unduhan CSV, serta tautan PNG dari GNUplot. Grafik interaktif mereduksi deret menjadi paling banyak sekitar 7000 titik tampilan dengan mempertahankan titik minimum dan maksimum pada blok data. Data lengkap tetap dipakai pada pemrosesan Rust dan ekspor; cursor menampilkan indeks sampel asli yang terkait dengan titik terpilih.
+
+  \section{Metode Pengolahan Sinyal}
+  Misalkan $x[n]$ adalah kanal masukan, $N$ jumlah sampel, dan $f_s$ frekuensi sampling. Untuk kanal diskret, statistik yang disediakan mencakup minimum, maksimum, rerata, median, simpangan baku populasi, RMS, peak-to-peak, energi, dan crest factor:
+  \begin{align}
+  \mathrm{RMS}&=\sqrt{\frac{1}{N}\sum_{n=0}^{N-1}x^2[n]},\\
+  E&=\sum_{n=0}^{N-1}x^2[n],\quad
+  C=\frac{\max_n|x[n]|}{\mathrm{RMS}},\quad
+  R_{pp}=\max_n x[n]-\min_n x[n].
+  \end{align}
+
+  \subsection{Pembersihan dan penghalusan}
+  Filter median mengganti nilai dengan median jendela lokal. Hampel menggunakan median $m_i$ dan median absolute deviation (MAD); nilai diganti bila $|x_i-m_i|>k\,1.4826\,\mathrm{MAD}_i$. Ambang MAD global memberi batas minimum robust agar skala nol tidak membuat semua titik menjadi pencilan. Kedua metode berguna untuk spike, tetapi dapat mengubah impuls yang sebenarnya merupakan respons kimia.
+
+  Moving average merupakan konvolusi dengan kernel kotak berlebar $M$:
+  \begin{equation}
+  y[n]=\frac{1}{M}\sum_{k\in\mathcal{W}_n}x[k].
+  \end{equation}
+  Pada tepi, jendela dipotong pada rentang data yang tersedia. Kernel Gaussian memberi bobot $w_k\propto\exp(-k^2/(2\sigma^2))$ dan menormalkan jumlah bobot. Penghalus Savitzky--Golay memasang polinom lokal orde dua dan memakai nilai hasil fit di pusat jendela. Implementasi ini menyediakan penghalusan, bukan turunan Savitzky--Golay. Moving average memakai parameter jendela sebagai lebar total; Hampel, median, Gaussian, dan Savitzky--Golay menggunakannya sebagai radius.
+
+  Butterworth low-pass orde dua menggunakan transformasi bilinear dengan frekuensi cutoff $f_c$ dan koefisien biquad. Filter diterapkan maju dan mundur agar fase efektif mendekati nol; proses balik juga dapat memperkuat efek tepi. Low-pass eksponensial orde satu menggunakan
+  \begin{equation}
+  y[n]=y[n-1]+\alpha(x[n]-y[n-1]),\quad 0<\alpha\leq1.
+  \end{equation}
+  Semakin kecil $\alpha$, semakin kuat penghalusan dan semakin lambat respons filter satu arah.
+
+  \subsection{Transformasi domain waktu}
+  Detrend mengurangkan garis tren kuadrat terkecil. Normalisasi z-score mengurangi rerata dan membagi dengan simpangan baku. Diferensiasi memakai beda mundur $(x[n]-x[n-1])/f_s$ dengan sampel pertama bernilai nol. Integrasi memakai aturan trapesium dan mengakumulasi terhadap interval $1/f_s$. Rectify menghitung $|x[n]|$. Turunan memperjelas onset perubahan, sedangkan integrasi peka terhadap offset dan drift.
+
+  \subsection{Analisis spektral}
+  FFT radix-2 menambahkan nol hingga panjang pangkat dua berikutnya, melakukan bit reversal, kemudian butterfly Cooley--Tukey~\cite{cooley}. Keluaran merupakan magnitudo satu sisi dengan frekuensi $f_k=kf_s/N_{FFT}$. Zero-padding memperhalus jarak grid frekuensi tetapi tidak menambah informasi pengukuran. Normalisasi implementasi memakai panjang FFT setelah padding; jika $N$ bukan pangkat dua, amplitudo dapat terdiskalakan oleh rasio $N/N_{FFT}$.
+
+  Estimasi Welch membagi sinyal ke segmen yang saling tumpang tindih 50\%, mengurangkan rerata segmen, menerapkan jendela Hann, menghitung spektrum, lalu merata-ratakan kuadrat magnitudo~\cite{welch}. Keluaran dashboard dinyatakan sebagai daya relatif, bukan densitas daya terkalibrasi dalam satuan per Hz, sebab normalisasi terhadap energi jendela dan bandwidth tidak diterapkan.
+
+  \section{Prosedur Penggunaan}
+  Urutan penggunaan dari awal hingga akhir adalah sebagai berikut:
+  \begin{enumerate}
+  \item Ekstrak paket \texttt{Signal\_Dashboard.zip}; pastikan folder \texttt{data} dan \texttt{rust\_core} ikut terekstrak.
+  \item Jalankan \texttt{Jalankan\_Dashboard.bat}. Peluncur memasang paket Python yang hilang, memastikan Cargo dan GNUplot tersedia, membangun Rust release, dan membuka browser.
+  \item Buka \texttt{http://127.0.0.1:5000}. Pilih kategori atau cari dataset pada kartu.
+  \item Pilih rekaman dari koleksi. Pada koleksi besar, gunakan kolom pencarian nama rekaman.
+  \item Pilih kanal sensor yang sesuai; perhatikan bahwa kanal angka dapat berupa metadata/label.
+  \item Tentukan metode, lebar/radius jendela, parameter filter, dan $f_s$. Untuk pork, metadata contoh menyatakan $f_s=0.5$~Hz (satu sampel setiap dua detik). Jangan memakai nilai sampling tersebut untuk koleksi lain tanpa verifikasi.
+  \item Jalankan analisis. Bandingkan garis mentah dan hasil, gerakkan kursor untuk membaca nilai, gunakan zoom/pan untuk memeriksa transien, dan unduh CSV/PNG bila diperlukan.
+  \end{enumerate}
+
+  \section{Evaluasi dan Hasil}
+  Contoh analisis menggunakan berkas \texttt{S000\_1.csv} dari koleksi pork adulteration, kanal MQ135, dan $f_s=0.5$~Hz. Setelah pembacaan headerless diperbaiki, rekaman berisi 60 sampel. Tabel~\ref{tab:result} merangkum sinyal sebelum dan sesudah moving average berlebar lima.
+
+  \begin{table}[t]
+  \caption{Hasil Penghalusan Kanal MQ135 pada Rekaman S000\_1}
+  \label{tab:result}
+  \centering\scriptsize
+  \begin{tabular}{lrr}
+  \toprule
+  Metrik & Mentah & Moving average ($M=5$)\\
+  \midrule
+  Jumlah sampel & 60 & 60\\
+  Rerata & 255.067 & 255.166\\
+  Simpangan baku & 7.838 & 6.211\\
+  Minimum & 247.000 & 248.400\\
+  Maksimum & 304.000 & 280.667\\
+  Peak-to-peak & 57.000 & 32.267\\
+  RMS & 255.187 & --\\
+  \bottomrule
+  \end{tabular}
+  \end{table}
+
+  Simpangan baku keluaran turun sekitar 20.75\% dan peak-to-peak turun dari 57.0 menjadi 32.267 satuan mentah. Gambar~\ref{fig:filter} memperlihatkan bahwa moving average meredam lonjakan awal serta meratakan perubahan lokal. Penurunan variasi ini bukan ukuran SNR dan tidak dengan sendirinya membuktikan klasifikasi menjadi lebih baik; puncak yang diredam mungkin juga memuat informasi.
+
+  \begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig_signal_filter.png}
+  \caption{Sinyal MQ135 mentah dan hasil moving average berlebar lima. Sampling $0.5$~Hz menghasilkan interval dua detik.}
+  \label{fig:filter}
+  \end{figure}
+
+  Gambar~\ref{fig:spectrum} menampilkan FFT satu sisi sinyal mentah. Komponen DC jauh lebih besar daripada komponen lain, selaras dengan baseline sekitar 255 satuan. Oleh karena itu, spektrum sebaiknya ditafsirkan setelah mempertimbangkan baseline/detrend dan sifat rekaman; sumbu frekuensi memerlukan nilai $f_s$ yang benar. Untuk $N=60$, implementasi menggunakan $N_{FFT}=64$, sehingga jarak grid adalah $0.5/64=0.0078125$~Hz dan frekuensi Nyquist adalah $0.25$~Hz.
+
+  \begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig_spectrum.png}
+  \caption{Spektrum magnitudo satu sisi hasil FFT radix-2 untuk kanal MQ135 mentah.}
+  \label{fig:spectrum}
+  \end{figure}
+
+  Evaluasi implementasi pada pekerjaan ini meliputi kompilasi mesin Rust, pemeriksaan sintaks Python dan template, pemetaan delapan koleksi, pembacaan sampel format berbeda, dan satu analisis aktual yang menghasilkan keluaran GNUplot. Evaluasi ini bukan validasi ilmiah seluruh algoritma terhadap SciPy, bukan pengukuran performa komparatif, dan bukan eksperimen klasifikasi.
+
+  \section{Keterbatasan dan Pengembangan}
+  Pertama, frekuensi sampling dimasukkan pengguna dan tidak dibaca otomatis dari metadata. Timestamp tak seragam pada CSV buah/sayur tidak dipakai sebagai sumbu waktu; sampel ditampilkan pada interval seragam. Kedua, sistem mengolah satu kanal pada satu waktu dan belum membangun fitur lintas sensor. Ketiga, PCA, klasifikasi/regresi, validasi berbasis unit eksperimen, STFT, korelasi silang, desain FIR umum, respons fase/group delay, serta model sensor dinamik belum tersedia sebagai menu.
+
+  Keempat, dua lembar staircase memiliki jumlah baris berbeda (99 data dan 98 label), sehingga pasangan observasi belum dapat diasumsikan tanpa pemeriksaan sumber. Kelima, pembacaan HDF5 meratakan sejumlah array numerik menjadi seri, tetapi belum menerapkan metadata eksperimen dan label secara lengkap. Keenam, nilai PSD Welch belum dikalibrasi dan amplitudo FFT terpengaruh normalisasi panjang padding. Pengembangan berikutnya perlu menambahkan parser metadata dan validasi timestamp, penggabungan label dengan pemeriksaan ukuran, fitur respons dan spektral, PCA serta model dengan pemisahan batch, STFT, dan pembandingan numerik Rust terhadap implementasi rujukan.
+
+  \section{Kesimpulan}
+  Signal Lab menyediakan alur lokal dari pemilihan berkas e-nose hingga pengolahan Rust, grafik GNUplot, interaksi kursor/zoom pada canvas, dan ekspor CSV. Delapan koleksi data disusun dalam kategori tugas dan mendukung format CSV, TXT, XLSX, serta HDF5. Pada contoh MQ135 S000\_1, moving average berlebar lima menurunkan simpangan baku 20.75\% dan meredam puncak, sementara FFT menegaskan dominasi komponen DC. Hasil tersebut menunjukkan kegunaan dashboard untuk eksplorasi dan demonstrasi pemrosesan sinyal, dengan interpretasi yang tetap bergantung pada pemilihan kanal, sampling, dan label eksperimen yang benar.
+
+  \begin{thebibliography}{00}
+  \bibitem{radyh} A. Radhy, ``Pengolahan Sinyal Electronic Nose: Konvolusi, DFT, dan Filter Digital Lanjut dengan Python, Rust, dan Qt,'' Modul Ajar Lanjutan Mata Kuliah Sistem Pengolahan Sinyal, Departemen Teknik Instrumentasi, Institut Teknologi Sepuluh Nopember, Edisi 1, Nov. 2026.
+  \bibitem{oppenheim} A. V. Oppenheim and R. W. Schafer, \emph{Discrete-Time Signal Processing}, 3rd ed. Upper Saddle River, NJ, USA: Prentice Hall, 2010.
+  \bibitem{cooley} J. W. Cooley and J. W. Tukey, ``An algorithm for the machine calculation of complex Fourier series,'' \emph{Math. Comput.}, vol. 19, no. 90, pp. 297--301, 1965.
+  \bibitem{welch} P. D. Welch, ``The use of fast Fourier transform for the estimation of power spectra: A method based on time averaging over short, modified periodograms,'' \emph{IEEE Trans. Audio Electroacoust.}, vol. AU-15, no. 2, pp. 70--73, Jun. 1967.
+  \bibitem{savitzky} A. Savitzky and M. J. E. Golay, ``Smoothing and differentiation of data by simplified least squares procedures,'' \emph{Anal. Chem.}, vol. 36, no. 8, pp. 1627--1639, Jul. 1964.
+  \bibitem{butterworth} S. Butterworth, ``On the theory of filter amplifiers,'' \emph{Experimental Wireless and the Wireless Engineer}, vol. 7, pp. 536--541, 1930.
+  \bibitem{hampel} F. R. Hampel, E. M. Ronchetti, P. J. Rousseeuw, and W. A. Stahel, \emph{Robust Statistics: The Approach Based on Influence Functions}. New York, NY, USA: Wiley, 1986.
+  \end{thebibliography}
+  \end{document}
