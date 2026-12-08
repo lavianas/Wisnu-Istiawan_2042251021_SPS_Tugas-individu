@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Signal Lab · E-Nose Signal Studio</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Signal Lab beranda"><span class="brandmark">∿</span><span><b>Signal Lab</b><small>E-Nose Signal Studio</small></span></a>
+    <div class="topright"><span class="live"><i></i> DATA SIAP DIPILIH</span><span class="stack">PYTHON <b>+</b> RUST <b>+</b> GNUPLOT</span></div>
+  </header>
+  <main class="page">
+    <section class="hero">
+      <div class="hero-copy"><div class="eyebrow">SISTEM PENGELOLAAN SINYAL · SPS LANJUT</div><h1>Baca sinyal. Pahami respons. Temukan polanya.</h1><p>Jelajahi delapan koleksi e-nose, pilih satu rekaman dan kanal sensor, lalu olah sinyalnya secara lokal dengan Rust dan visualisasikan dengan gnuplot.</p></div>
+      <div class="hero-stats"><div><strong>08</strong><span>kelompok dataset</span></div><div><strong>{{ dataset_count }}</strong><span>berkas terbaca</span></div><div><strong>LOCAL</strong><span>data tetap di perangkat</span></div></div>
+    </section>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<div class="alerts">{% for category,message in messages %}<div class="alert {{ category }}">{{ message }}</div>{% endfor %}</div>{% endif %}{% endwith %}
+
+    <section class="library-section" id="datasets">
+      <div class="section-heading"><div><div class="eyebrow">01 / PILIH DATASET</div><h2>Delapan studi kasus e-nose</h2><p>Kelompokkan berdasarkan tujuan studi, lalu cari dataset dari kartu yang muncul.</p></div><span class="section-chip">{{ groups|length }} KOLEKSI</span></div>
+      <div class="dataset-controls"><div class="filter-chips"><button class="filter-chip selected" type="button" data-filter="all">Semua</button><button class="filter-chip" type="button" data-filter="food">Mutu pangan</button><button class="filter-chip" type="button" data-filter="gas">Gas & uap</button><button class="filter-chip" type="button" data-filter="sensor">Karakterisasi sensor</button></div><label class="search-box"><span>⌕</span><input id="dataset-search" type="search" placeholder="Cari dataset, tugas, atau sensor..."></label></div>
+      <div class="dataset-grid">
+        {% for item in groups %}<a class="dataset-card {% if item.id == group_id %}active{% endif %}" data-category="{{ item.category }}" data-search="{{ item.title }} {{ item.subtitle }} {{ item.about }} {{ item.category_label }}" href="/?group={{ item.id }}#workspace"><span class="dataset-index">{% if loop.index < 10 %}0{% endif %}{{ loop.index }}</span><span class="dataset-count">{{ item.count }} berkas</span><h3>{{ item.title }}</h3><p>{{ item.subtitle }}</p><small>{{ item.about }}</small><span class="category-tag">{{ item.category_label }}</span><span class="card-arrow">{% if item.id == group_id %}TERPILIH ✓{% else %}PILIH DATASET ↗{% endif %}</span></a>{% endfor %}
+      </div>
+    </section>
+
+    <section class="workspace" id="workspace">
+      <aside class="panel setup">
+        <div class="panel-title"><span class="step">02</span><div><div class="eyebrow">WORKSPACE ANALISIS</div><h2>Pilih rekaman & metode</h2></div></div>
+        {% if group_id %}
+          <div class="selected-collection"><span class="selected-mark">✓</span><div><small>DATASET AKTIF</small><b>{{ groups|selectattr('id','equalto',group_id)|map(attribute='title')|first }}</b></div><a href="#datasets">Ganti</a></div>
+          <form action="{{ url_for('analyze') }}" method="post" class="form" id="analysis-form">
+            <input type="hidden" name="dataset_group" value="{{ group_id }}">
+            <label class="label" for="record_selector">Rekaman</label>
+            <label class="search-box record-search"><span>⌕</span><input id="record-search" type="search" placeholder="Cari nama rekaman..."></label>
+            <select id="record_selector" name="dataset_file" required>{% for f in group_files %}<option value="{{ f }}" {% if f == selected %}selected{% endif %}>{{ '/'.join(f.split('/')[-2:]) }}</option>{% endfor %}</select>
+            <small class="field-hint">{{ group_files|length }} rekaman tersedia. Cari nama, pilih rekaman, atau tekan Enter untuk memuat kanalnya.</small>
+            <label class="label" for="signal_column">Kanal / kolom sensor</label>
+            <select id="signal_column" name="signal_column" required>{% for col in columns %}<option value="{{ col }}">{{ col }}</option>{% endfor %}{% if not columns %}<option value="">Tidak ada kolom tersedia</option>{% endif %}</select>
+            <label class="label" for="operation">Metode analisis</label>
+            <select id="operation" name="operation">{% for key,label in operations.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+            <div class="formgrid"><div><label class="label" for="window">Jendela</label><input id="window" name="window" type="number" min="1" max="501" value="9"></div><div><label class="label" for="parameter">Parameter</label><input id="parameter" name="parameter" type="number" min="0.000001" step="any" value="3"></div></div>
+            <label class="label" for="sample_rate">Frekuensi cuplik <span>(Hz)</span></label><input id="sample_rate" name="sample_rate" type="number" min="0.000001" step="any" value="1"><small class="field-hint">Pastikan sesuai metadata rekaman untuk sumbu waktu/frekuensi.</small>
+            <button class="button primary full" type="submit">Jalankan analisis <span>→</span></button>
+          </form>
+        {% else %}<div class="choose-state"><div class="choose-icon">⌁</div><h3>Mulai dari satu dataset</h3><p>Pilih salah satu dari delapan kartu di atas. Rekaman dan kanal sensornya akan muncul di sini.</p><a href="#datasets" class="text-link">Lihat dataset <span>↑</span></a></div>{% endif %}
+      </aside>
+
+      <section class="results">
+        {% if result %}
+          <div class="result-top"><div><div class="eyebrow">HASIL PENGOLAHAN</div><h2>{{ result.operation }}</h2><p>{{ result.family }} <span>·</span> {{ result.file.split('/')[-1] }} <span>·</span> Kanal {{ result.column }}</p></div><a class="button secondary" href="{{ result.download }}">Unduh CSV <span>↓</span></a></div>
+          <div class="interpretation"><span class="interpret-icon">i</span><div><b>Apa arti operasi ini?</b><p>{{ result.explanation }}</p></div></div>
+          <div class="metric-grid">{% for key,label in [('samples','Jumlah sampel'),('min','Minimum'),('max','Maksimum'),('mean','Rata-rata'),('median','Median'),('std','Simpangan baku'),('rms','RMS'),('peak_to_peak','Peak-to-peak'),('energy','Energi'),('crest','Crest factor')] %}<div class="metric"><span>{{ label }}</span><b>{{ result.metrics[key] }}</b></div>{% endfor %}</div>
+          <div class="panel chart-panel"><div class="panel-title"><span class="step">A</span><div><h3>{% if result.operation.endswith('Welch)') %}Kerapatan spektral daya Welch{% elif result.spectrum %}Spektrum amplitudo FFT{% else %}Sinyal mentah dan hasil olah{% endif %}</h3><p>Gunakan roda mouse untuk zoom, seret grafik untuk menggeser, arahkan kursor untuk membaca koordinat.</p></div></div><div class="chart-toolbar"><div class="chart-legend">{% if not result.spectrum %}<span><i class="legend-raw"></i>Sinyal mentah</span>{% endif %}<span><i class="legend-processed"></i>{{ result.operation }}</span></div><div class="zoom-controls"><button type="button" data-zoom="out" aria-label="Perkecil">−</button><button type="button" data-zoom="in" aria-label="Perbesar">+</button><button type="button" data-zoom="reset">Reset</button></div></div><div class="interactive-chart"><canvas id="signal-chart" data-url="{{ result.chart_data }}" aria-label="Grafik interaktif sinyal"></canvas><div id="chart-tooltip" class="chart-tooltip"></div></div><div class="chart-footer"><span id="cursor-readout">Memuat titik data...</span><a href="{{ result.chart }}" download="grafik_gnuplot.png">Unduh PNG gnuplot ↗</a></div></div>
+          <div class="panel chart-panel"><div class="panel-title"><span class="step muted-step">B</span><div><h3>Distribusi amplitudo mentah</h3><p>Histogram membantu melihat sebaran, rentang, dan kemungkinan pencilan.</p></div></div><img class="chart chart-short" src="{{ result.hist }}" alt="Histogram amplitudo sinyal mentah"></div>
+        {% else %}<div class="panel empty-state"><div class="empty-orbit">∿</div><div class="eyebrow">RUANG HASIL</div><h2>Grafik dan temuan tampil di sini</h2><p>Setelah memilih dataset, rekaman, kanal sensor, dan metode, jalankan analisis untuk melihat grafik serta ringkasan datanya.</p><div class="empty-steps"><span><b>1</b> Pilih dataset</span><span><b>2</b> Pilih kanal</span><span><b>3</b> Olah sinyal</span></div></div>{% endif %}
+      </section>
+    </section>
+
+    <section class="learning-section"><div class="section-heading"><div><div class="eyebrow">03 / PANDUAN METODE</div><h2>Dari pembacaan sampai interpretasi</h2></div><span class="section-chip">SPS · E-NOSE</span></div><div class="learning-grid"><article><span>01</span><h3>Eksplorasi</h3><p>Statistik dan histogram menunjukkan rentang, offset, variasi, serta kemungkinan spike pada kanal sensor.</p></article><article><span>02</span><h3>Konvolusi & filter</h3><p>Rerata bergerak, Gaussian, dan Savitzky–Golay menghaluskan. Median/Hampel membantu menekan spike.</p></article><article><span>03</span><h3>Waktu & frekuensi</h3><p>Turunan menonjolkan onset. FFT memperlihatkan komponen frekuensi, sedangkan Welch merata-ratakan estimasi daya.</p></article><article><span>04</span><h3>Fitur & keputusan</h3><p>PCA, klasifikasi, dan regresi dapat memakai fitur respons/spektral; validasi perlu memisahkan batch atau unit eksperimen.</p></article></div><div class="notice"><b>Cakupan versi ini:</b> filter dasar, Savitzky–Golay penghalus, Butterworth low-pass orde 2 fasa nol, FFT, PSD Welch, statistik, grafik, dan ekspor aktif. PCA/model klasifikasi-regresi, STFT, desain FIR umum, respons fase/group delay, serta validasi model dijelaskan sebagai materi lanjutan tetapi belum menjadi menu analisis.</div></section>
+    <footer><span>∿ Signal Lab</span><span>Python mengelola dataset · Rust mengolah sinyal · gnuplot membuat visual</span><span>Localhost · 127.0.0.1:5000</span></footer>
+  </main>
+  <script>
+    const cards=[...document.querySelectorAll('.dataset-card')]; let activeCategory='all';
+    const datasetSearch=document.getElementById('dataset-search');
+    function filterDatasets(){const q=(datasetSearch?.value||'').trim().toLowerCase();cards.forEach(c=>{const categoryOk=activeCategory==='all'||c.dataset.category===activeCategory;const searchOk=(c.dataset.search||'').toLowerCase().includes(q);c.hidden=!(categoryOk&&searchOk);});}
+    document.querySelectorAll('.filter-chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.filter-chip').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');activeCategory=b.dataset.filter;filterDatasets();}));
+    datasetSearch?.addEventListener('input',filterDatasets);
+    const record = document.getElementById('record_selector');
+    function openRecord(){if(!record||!record.value)return;const u=new URL(window.location.href);u.searchParams.set('file',record.value);u.hash='workspace';window.location.href=u;}
+    if (record) record.addEventListener('change', openRecord);
+    const recordSearch=document.getElementById('record-search');
+    if(record&&recordSearch){const allRecords=[...record.options].map(o=>({value:o.value,text:o.textContent}));recordSearch.addEventListener('input',()=>{const q=recordSearch.value.trim().toLowerCase(),matches=allRecords.filter(o=>o.text.toLowerCase().includes(q));const current=record.value;record.replaceChildren();matches.forEach(o=>{const opt=document.createElement('option');opt.value=o.value;opt.textContent=o.text;record.appendChild(opt);});if(matches.length){record.disabled=false;record.value=matches.some(o=>o.value===current)?current:matches[0].value;}else{const opt=document.createElement('option');opt.textContent='Tidak ada rekaman yang cocok';record.appendChild(opt);record.disabled=true;}});recordSearch.addEventListener('keydown',e=>{if(e.key==='Enter'&&record.value){e.preventDefault();openRecord();}});}
+    const operation=document.getElementById('operation');
+    if(operation) operation.addEventListener('change',()=>{const v=operation.value,p=document.getElementById('parameter'),l=document.querySelector('label[for="parameter"]');if(v==='hampel'){l.textContent='Ambang k';p.value=3;}else if(v==='lowpass'){l.textContent='Alpha low-pass';p.value=.25;}else if(v==='gaussian'){l.textContent='Sigma Gaussian';p.value=3;}else if(v==='butterworth'){l.textContent='Cutoff (Hz)';p.value=.1;}else{l.textContent='Parameter';p.value=3;}});
+    const canvas=document.getElementById('signal-chart');
+    if(canvas){const ctx=canvas.getContext('2d'),tip=document.getElementById('chart-tooltip'),readout=document.getElementById('cursor-readout');fetch(canvas.dataset.url).then(r=>{if(!r.ok)throw Error('Data grafik tidak ditemukan');return r.json();}).then(data=>{
+      const n=data.x.length,plot={left:62,right:20,top:20,bottom:42};let view={a:0,b:n-1},drag=null;
+      const fmt=v=>Number(v).toLocaleString('id-ID',{maximumFractionDigits:6});
+      function resize(){const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));ctx.setTransform(dpr,0,0,dpr,0,0);draw();}
+      function draw(){const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h||!n)return;ctx.clearRect(0,0,w,h);const pw=w-plot.left-plot.right,ph=h-plot.top-plot.bottom;const a=Math.max(0,Math.floor(view.a)),b=Math.min(n-1,Math.ceil(view.b));let ys=[];for(let i=a;i<=b;i++){ys.push(data.processed[i]);if(data.raw)ys.push(data.raw[i]);}let ymin=Math.min(...ys),ymax=Math.max(...ys);if(!Number.isFinite(ymin)||!Number.isFinite(ymax)){ymin=-1;ymax=1;}let span=ymax-ymin;if(span===0)span=Math.max(Math.abs(ymax)*.1,1);ymin-=span*.08;ymax+=span*.08;span=ymax-ymin;
+        ctx.font='10px Arial';ctx.textAlign='right';ctx.textBaseline='middle';for(let t=0;t<=4;t++){const y=plot.top+ph*t/4,val=ymax-span*t/4;ctx.strokeStyle='#263841';ctx.beginPath();ctx.moveTo(plot.left,y);ctx.lineTo(w-plot.right,y);ctx.stroke();ctx.fillStyle='#8da2ac';ctx.fillText(fmt(val),plot.left-9,y);}
+        ctx.textAlign='center';ctx.textBaseline='top';for(let t=0;t<=5;t++){const idx=Math.round(a+(b-a)*t/5),x=plot.left+pw*t/5;ctx.strokeStyle='#1f3038';ctx.beginPath();ctx.moveTo(x,plot.top);ctx.lineTo(x,h-plot.bottom);ctx.stroke();ctx.fillStyle='#8da2ac';ctx.fillText(fmt(data.x[idx]),x,h-plot.bottom+10);}
+        const py=v=>plot.top+(ymax-v)/span*ph,px=i=>plot.left+(i-view.a)/(view.b-view.a||1)*pw;
+        const drawSeries=(arr,color,width)=>{if(!arr)return;ctx.beginPath();for(let i=a;i<=b;i++){const x=px(i),y=py(arr[i]);if(i===a)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';ctx.stroke();};
+        drawSeries(data.raw,'rgba(164,181,190,.68)',1.1);drawSeries(data.processed,'#55e0bf',1.8);
+        ctx.fillStyle='#9aadb5';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillText(data.x_label,plot.left+pw/2,h-5);ctx.save();ctx.translate(14,plot.top+ph/2);ctx.rotate(-Math.PI/2);ctx.fillText(data.y_label,0,0);ctx.restore();
+      }
+      function cursor(e){const r=canvas.getBoundingClientRect(),pw=canvas.clientWidth-plot.left-plot.right,ratio=Math.min(1,Math.max(0,(e.clientX-r.left-plot.left)/pw)),idx=Math.round(view.a+ratio*(view.b-view.a));if(idx<0||idx>=n)return;const rows=[`${data.x_label}: ${fmt(data.x[idx])}`,...(data.raw?[`Mentah: ${fmt(data.raw[idx])}`]:[]),`${data.series_label}: ${fmt(data.processed[idx])}`];tip.replaceChildren();rows.forEach((line,i)=>{const el=document.createElement(i?'div':'b');el.textContent=line;tip.appendChild(el);});tip.style.display='block';const left=Math.min(canvas.clientWidth-190,Math.max(8,e.clientX-r.left+14)),top=Math.min(canvas.clientHeight-82,Math.max(8,e.clientY-r.top-20));tip.style.left=`${left}px`;tip.style.top=`${top}px`;readout.textContent=`Kursor · sampel ${idx+1}/${n} · ${data.x_label}: ${fmt(data.x[idx])} · ${data.series_label}: ${fmt(data.processed[idx])}${data.raw?` · mentah: ${fmt(data.raw[idx])}`:''}`;}
+      canvas.addEventListener('pointermove',e=>{if(drag){const dx=e.clientX-drag.x,scale=(drag.b-drag.a)/(canvas.clientWidth-plot.left-plot.right);view.a=drag.a-dx*scale;view.b=drag.b-dx*scale;const width=view.b-view.a;if(view.a<0){view.a=0;view.b=width;}if(view.b>n-1){view.b=n-1;view.a=Math.max(0,view.b-width);}draw();}cursor(e);});
+      canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,a:view.a,b:view.b};canvas.setPointerCapture(e.pointerId);canvas.classList.add('dragging');});canvas.addEventListener('pointerup',()=>{drag=null;canvas.classList.remove('dragging');});canvas.addEventListener('pointercancel',()=>{drag=null;canvas.classList.remove('dragging');});canvas.addEventListener('pointerleave',()=>{if(!drag)tip.style.display='none';});
+      canvas.addEventListener('wheel',e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),pw=canvas.clientWidth-plot.left-plot.right,ratio=Math.min(1,Math.max(0,(e.clientX-r.left-plot.left)/pw)),anchor=view.a+ratio*(view.b-view.a),old=view.b-view.a,next=Math.min(n-1,Math.max(Math.min(2,n-1),old*(e.deltaY<0?.8:1.25)));view.a=anchor-(anchor-view.a)*next/old;view.b=view.a+next;if(view.a<0){view.b-=view.a;view.a=0;}if(view.b>n-1){view.a-=view.b-(n-1);view.b=n-1;}draw();},{passive:false});
+      document.querySelectorAll('[data-zoom]').forEach(btn=>btn.addEventListener('click',()=>{const span=view.b-view.a,mid=(view.a+view.b)/2;if(btn.dataset.zoom==='reset'){view={a:0,b:n-1};}else{const next=Math.min(n-1,Math.max(Math.min(2,n-1),span*(btn.dataset.zoom==='in'?.7:1.4)));view.a=Math.max(0,mid-next/2);view.b=Math.min(n-1,mid+next/2);}draw();}));
+      new ResizeObserver(resize).observe(canvas.parentElement);resize();readout.textContent=`${n.toLocaleString('id-ID')} titik sinyal · arahkan kursor untuk melihat nilainya`;
+    }).catch(err=>{readout.textContent=err.message;});}
+  </script>
+</body>
+</html>
